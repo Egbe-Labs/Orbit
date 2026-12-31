@@ -1,0 +1,6 @@
+target/
+node_modules/
+scripts/.keys.json
+*.wasm
+web/dist/
+web/node_modules/

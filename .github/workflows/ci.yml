@@ -1,0 +1,51 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: scripts
+      - run: npm test
+        working-directory: scripts
+
+  e2e-testnet:
+    # Deploys a fresh OrbitAccount to Stellar testnet and runs every policy check
+    # on-chain. The log shows live transaction hashes; DEPLOYMENTS.md is attached.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Stellar CLI
+        run: cargo install --locked stellar-cli
+      - run: npm ci
+        working-directory: scripts
+      - run: npm run e2e
+        working-directory: scripts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DEPLOYMENTS
+          path: DEPLOYMENTS.md
