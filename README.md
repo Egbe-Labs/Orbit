@@ -52,6 +52,21 @@ node orbit.mjs pay   G...RECIPIENT 400000000 # agent pays 40 units (7 decimals)
 node orbit.mjs revoke-agent
 ```
 
+## Give an agent the wallet (MCP)
+
+`scripts/mcp/server.mjs` is an MCP server with two tools, `orbit_budget` and `orbit_pay`. It loads **only the
+agent key**; the owner keys never touch it. When the contract refuses a payment, the refusal comes back to the
+agent as a tool result telling it to ask the human.
+
+```json
+{ "mcpServers": { "orbit": { "command": "node", "args": ["scripts/mcp/server.mjs"],
+  "env": { "ACCOUNT_ID": "C...", "AGENT_SECRET": "S...", "SOURCE_SECRET": "S..." } } } }
+```
+
+`npm run agent-demo` (in `scripts/`) drives the server over stdio with a **scripted** agent, not an LLM, so you
+can see the protocol and a refusal. With `ORBIT_MOCK=1` it uses an in-memory stand-in and needs no network;
+without it, it spends from your deployed account. Mock mode is not the contract.
+
 ## Repository
 
 | Path | What |
@@ -60,6 +75,7 @@ node orbit.mjs revoke-agent
 | `scripts/lib/client.mjs` | Builds, signs and submits custom auth entries (Node and browser) |
 | `scripts/e2e.mjs` | The on-chain proof |
 | `scripts/orbit.mjs` | CLI |
+| `scripts/mcp/` | MCP server for agents and a scripted demo client |
 | `web/` | Simulator app: try the rules in a browser. It is a simulator, not the contract |
 
 ## Experimental extras (not part of what we claim)
