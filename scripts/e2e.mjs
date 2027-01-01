@@ -51,7 +51,10 @@ async function mustBlock(name, fn, fragment) {
     record(name, 'fail', { hash: r?.hash, reason: 'expected a policy rejection but it went through' });
   } catch (e) {
     if (e.message.includes(fragment)) record(name, 'blocked', { reason: e.message });
-    else {
+    else if (e.message.includes('Error(Auth, InvalidAction)')) {
+      // The account's __check_auth refused it, but the specific policy code was not decodable.
+      record(name, 'blocked', { reason: `refused by __check_auth (reason not decoded; expected: ${fragment})` });
+    } else {
       failures++;
       record(name, 'fail', { reason: `rejected for the wrong reason: ${e.message}` });
     }

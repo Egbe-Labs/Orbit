@@ -93,7 +93,7 @@ export function signEntry(entry, accountId, mode, keys, validUntil, passphrase =
 
 // ---------- chain access ----------
 
-/** Turn a Soroban error string into something a person can read. */
+/** Turn a Soroban error into something a person can read. */
 const CONTRACT_ERRORS = {
   1: 'account not initialized', 2: 'agent has been revoked', 3: 'unsupported call type',
   4: 'agent may only call transfer', 5: 'agent may only move the policy token',
@@ -103,9 +103,37 @@ const CONTRACT_ERRORS = {
   13: 'asset is not approved for trading', 14: 'invalid swap (output must return to the account, deadline within 1 h)',
   15: 'price is below the owner\'s floor',
 };
-export function explain(message) {
+
+/** Find a contract error code (Error(Contract, #n)) anywhere inside an ScVal. */
+function codeInScVal(v) {
+  const kind = v.switch().name;
+  if (kind === 'scvError') {
+    const e = v.error();
+    return e.switch().name === 'sceContract' ? e.contractCode() : undefined;
+  }
+  if (kind === 'scvVec') for (const x of v.vec() ?? []) { const c = codeInScVal(x); if (c !== undefined) return c; }
+  if (kind === 'scvMap') for (const x of v.map() ?? []) { const c = codeInScVal(x.val()); if (c !== undefined) return c; }
+  return undefined;
+}
+
+/** Contract error code from a simulation's diagnostic events, if any. */
+export function contractCodeFromEvents(events = []) {
+  for (const ev of events) {
+    try {
+      const body = ev.event().body().v0();
+      for (const v of [...body.topics(), body.data()]) {
+        const c = codeInScVal(v);
+        if (c !== undefined) return c;
+      }
+    } catch { /* not a contract event */ }
+  }
+  return undefined;
+}
+
+export function explain(message, events) {
   const m = /Error\(Contract, #(\d+)\)/.exec(message);
-  return m && CONTRACT_ERRORS[m[1]] ? `Rejected by policy: ${CONTRACT_ERRORS[m[1]]}` : message;
+  const code = m ? Number(m[1]) : contractCodeFromEvents(events);
+  return code !== undefined && CONTRACT_ERRORS[code] ? `Rejected by policy: ${CONTRACT_ERRORS[code]}` : message;
 }
 
 export class OrbitClient {
@@ -131,7 +159,7 @@ export class OrbitClient {
 
   async read(contractId, fn, args = []) {
     const sim = await this.server.simulateTransaction(await this.#tx(contractId, fn, args));
-    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error));
+    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error, sim.events));
     return sim.result?.retval ? scValToNative(sim.result.retval) : undefined;
   }
 
@@ -153,7 +181,7 @@ export class OrbitClient {
   async sendPlain(contractId, fn, args) {
     const tx = await this.#tx(contractId, fn, args);
     const sim = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error));
+    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error, sim.events));
     return this.#send(tx, sim);
   }
 
@@ -162,7 +190,7 @@ export class OrbitClient {
     if (!this.keys) throw new Error('keys not loaded');
     // 1. Simulate to record the auth entries needed.
     let sim = await this.server.simulateTransaction(await this.#tx(contractId, fn, args));
-    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error));
+    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error, sim.events));
     // 2. Sign the account's entries, then re-simulate so the footprint covers the
     //    account storage that __check_auth reads and writes.
     const validUntil = (await this.server.getLatestLedger()).sequence + 100;
@@ -170,7 +198,7 @@ export class OrbitClient {
       signEntry(xdr.SorobanAuthorizationEntry.fromXDR(e.toXDR()), this.accountId, mode, this.keys, validUntil, this.passphrase));
     const tx = await this.#tx(contractId, fn, args, signed);
     sim = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error));
+    if (rpc.Api.isSimulationError(sim)) throw new Error(explain(sim.error, sim.events));
     // 3. Assemble, sign as fee payer, submit.
     return this.#send(tx, sim);
   }
